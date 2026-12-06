@@ -31,6 +31,8 @@ class Demod:
   self.sos=signal.butter(5,cutoff,fs=rate,output='sos');self.zi=np.zeros((len(self.sos),2),complex)
   self.arate=240000 if c['mode']=='WFM' else 48000
   self.down=max(1,int(rate//self.arate))
+  # Preserve the rational rate exactly; truncating rate/down builds enormous FIRs.
+  divisor=math.gcd(rate,48000*self.down);self.audio_up=48000*self.down//divisor;self.audio_down=rate//divisor
   self.offset_phase=0
   cutoff=15000 if c['mode']=='WFM'else min(c['cw_pitch']+max(500,c['bandwidth']/2),15000)if c['mode']=='CW'else min(c['bandwidth']/2,10000)
   self.audio_sos=signal.butter(4,cutoff,fs=48000,output='sos')
@@ -55,7 +57,7 @@ class Demod:
    y=np.abs(x);mean=float(np.mean(y));self.dc=.95*self.dc+.05*mean;y=y-self.dc
   elif c['mode'] in ('USB','LSB'):y=x.real*2
   else:y=x.real
-  g=math.gcd(int(sr),48000);y=signal.resample_poly(y,48000//g,int(sr)//g)
+  y=signal.resample_poly(y,self.audio_up,self.audio_down)
   y,self.azi=signal.sosfilt(self.audio_sos,y,zi=self.azi)
   if c['mode']=='WFM' and c['deemphasis']:
    a=math.exp(-1/(48000*c['deemphasis']*1e-6));y,self.dez=signal.lfilter([1-a],[1,-a],y,zi=self.dez)
