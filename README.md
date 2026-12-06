@@ -21,7 +21,7 @@ Tune and listen in your browser. Ask ChatGPT or another compatible MCP client to
 
 [ChatGPT profile](https://chatgpt.com/u/moesabbah) · [OpenAI community](https://community.openai.com/u/moesabbah/)
 
-**Documentation:** [Installation & complete guides](docs/getting-started.md). **Planned documentation portal:** [wavepilot.moesabbah.dev](https://wavepilot.moesabbah.dev) — awaiting DNS and deployment; use the repository guides today.
+**[Documentation — wavepilot.moesabbah.dev](https://wavepilot.moesabbah.dev)** · [Installation & complete guides on GitHub](docs/getting-started.md)
 
 ## Prefer us to install it for you?
 
@@ -155,7 +155,7 @@ Actual captures from the isolated, generated-signal demo. They contain fictional
 | [Architecture](docs/architecture.md) | Services, data ownership and component boundaries |
 | [License](docs/licensing.md) | Noncommercial use, required notices and commercial enquiries |
 
-The same written guides are available through the local documentation website. Product images explain features and workflows; they are not a screenshot-by-screenshot installation tutorial.
+The same written guides are available at **[wavepilot.moesabbah.dev](https://wavepilot.moesabbah.dev)** and through `/docs/` on your own installation. Product images explain features and workflows; they are not a screenshot-by-screenshot installation tutorial.
 
 ## Prefer a guided setup?
 

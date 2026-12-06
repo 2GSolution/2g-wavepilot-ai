@@ -24,6 +24,13 @@ Use **A project by MoeSabbah & 2G** as the joint project attribution.
 
 Copyright attribution remains in NOTICE. Joint presentation does not imply an unrecorded transfer of copyright or a change to the PolyForm Noncommercial license.
 
+## Public project links
+
+- Company: [2-g.net](https://2-g.net/).
+- Documentation: [wavepilot.moesabbah.dev](https://wavepilot.moesabbah.dev/).
+- Creator bio: [bio.moesabbah.dev](https://bio.moesabbah.dev/).
+- Source: [2GSolution/2g-wavepilot-ai](https://github.com/2GSolution/2g-wavepilot-ai).
+
 ## Assets
 
 - `assets/wavepilot-icon.svg`: scalable product symbol.
