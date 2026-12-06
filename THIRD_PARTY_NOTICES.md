@@ -32,3 +32,5 @@ Predictions, schedules and energy detection are different kinds of evidence. Non
 ## Names and artwork
 
 RTL-SDR, SDR++, ChatGPT, OpenAI, Cloudflare and other names identify interoperability or third-party products. No affiliation or endorsement is claimed. The 2G company mark comes from <https://2-g.net/assets/icons/logo-mark.svg>. The project owner authorized its use for this 2G-supported project.
+
+The GitHub navigation mark is from [Primer Octicons](https://github.com/primer/octicons), under the [MIT license](docs/assets/octicons-LICENSE.txt). GitHub marks belong to GitHub, Inc. and identify the source repository link.

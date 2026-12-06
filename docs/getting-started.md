@@ -2,6 +2,8 @@
 
 Install **2G WavePilot AI on your own computer or server**, connect your RTL-SDR receiver, create an administrator account and verify live reception. You do not need the author's router arrangement, account, domain or API key.
 
+**Project files:** [Official GitHub repository — 2GSolution/2g-wavepilot-ai](https://github.com/2GSolution/2g-wavepilot-ai) · [Download source ZIP](https://github.com/2GSolution/2g-wavepilot-ai/archive/refs/heads/main.zip).
+
 ## Choose the device you have
 
 | Your equipment | Follow this installation path | Where the radio connects |

@@ -2,6 +2,8 @@
 
 **For:** a Raspberry Pi 4/5, CM4 carrier with working USB host ports, or a Linux mini PC with an RTL-SDR physically attached. This path builds two containers: WavePilot and a separate RTL-TCP USB driver. It does not modify or require any particular router.
 
+**Project files:** [Official GitHub repository — 2GSolution/2g-wavepilot-ai](https://github.com/2GSolution/2g-wavepilot-ai) · [Download source ZIP](https://github.com/2GSolution/2g-wavepilot-ai/archive/refs/heads/main.zip).
+
 ## 1. Prepare the Linux host
 
 Use a supported 64-bit Debian/Ubuntu-family installation. Confirm USB host support on your CM4 carrier, connect the antenna, and plug in the RTL-SDR. Existing Balena appliances, managed NAS systems and customized operating systems need their own platform-specific deployment work; do not overwrite an existing device configuration using this generic guide.

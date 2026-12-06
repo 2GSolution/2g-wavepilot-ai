@@ -2,6 +2,8 @@
 
 **For:** running WavePilot without Docker. The application connects to an RTL-TCP source; it does not open USB directly. Choose either an existing network source or prepare a local driver below. You need Python **3.11 or newer**. No Node.js or GPU is required by the receiver application.
 
+**Project files:** [Official GitHub repository — 2GSolution/2g-wavepilot-ai](https://github.com/2GSolution/2g-wavepilot-ai) · [Download source ZIP](https://github.com/2GSolution/2g-wavepilot-ai/archive/refs/heads/main.zip).
+
 ## Prepare a local RTL-TCP source
 
 Skip this section if you already have a working source. Use its hostname/port in the commands below instead of `127.0.0.1`.

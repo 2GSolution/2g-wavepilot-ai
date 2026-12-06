@@ -2,6 +2,8 @@
 
 **For:** a receiver already served by `rtl_tcp` on a Pi, Linux computer or another compatible appliance. WavePilot can run on a different computer. The receiver's host and TCP port must be reachable **from the WavePilot host/container**, not merely from your browser.
 
+**Project files:** [Official GitHub repository — 2GSolution/2g-wavepilot-ai](https://github.com/2GSolution/2g-wavepilot-ai) · [Download source ZIP](https://github.com/2GSolution/2g-wavepilot-ai/archive/refs/heads/main.zip).
+
 ## 1. Check what you already have
 
 Note the RTL-TCP hostname and port from the source service's settings/logs. The common port is `1234`, but use your actual value. Confirm the driver supports your dongle; RTL-SDR Blog V4 needs a compatible driver. If you have no running source yet, use [Linux + USB](install-linux.md) or the [native source instructions](install-native.md#prepare-a-local-rtl-tcp-source).

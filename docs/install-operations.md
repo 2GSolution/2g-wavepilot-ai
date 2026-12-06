@@ -2,6 +2,8 @@
 
 Use this guide **after** [Installation](getting-started.md) and your first successful real reception test. It covers everyday operation, startup after reboot, updates, backups, ports and common installation failures.
 
+**Project files:** [Official GitHub repository — 2GSolution/2g-wavepilot-ai](https://github.com/2GSolution/2g-wavepilot-ai) · [Download source ZIP](https://github.com/2GSolution/2g-wavepilot-ai/archive/refs/heads/main.zip).
+
 ## Start automatically after a reboot
 
 Compose services use `restart: unless-stopped`. Ensure the host's Docker daemon starts at boot; on a systemd Linux host with Docker installed, inspect `systemctl is-enabled docker` and follow Docker's installation instructions to enable the daemon if needed.

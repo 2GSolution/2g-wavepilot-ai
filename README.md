@@ -2,7 +2,7 @@
 
 # Your radio. Now AI-connected.
 
-[![Checks](https://github.com/2GSolution/2g-wavepilot-ai/actions/workflows/checks.yml/badge.svg)](https://github.com/2GSolution/2g-wavepilot-ai/actions/workflows/checks.yml) · [Install](docs/getting-started.md) · [AI + MCP](docs/chatgpt-mcp.md) · [User guide](docs/user-guide.md) · [Support](docs/support.md)
+[![Checks](https://github.com/2GSolution/2g-wavepilot-ai/actions/workflows/checks.yml/badge.svg)](https://github.com/2GSolution/2g-wavepilot-ai/actions/workflows/checks.yml) · **[Documentation](https://wavepilot.moesabbah.dev)** · [Install](docs/getting-started.md) · [AI + MCP](docs/chatgpt-mcp.md) · [User guide](docs/user-guide.md) · [Support](docs/support.md)
 
 **2G WavePilot AI** is a self-hosted software-defined radio workstation that brings a live web receiver, server-side recording and authenticated AI control into one shared experience.
 

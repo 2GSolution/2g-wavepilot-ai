@@ -17,3 +17,5 @@
 
 /* Official creator widget: below site overlays, with reading space at page end. */
 #bmc-wbtn{z-index:var(--z-support)!important}#bmc-iframe{z-index:var(--z-support-panel)!important}#bmc-close-btn{z-index:var(--z-support-close)!important}footer{padding-bottom:115px}#bmc-wbtn{margin-bottom:env(safe-area-inset-bottom,0px)}@media(max-width:700px){#bmc-wbtn{right:16px!important;bottom:calc(16px + env(safe-area-inset-bottom,0px))!important}footer{padding-bottom:105px}}
+
+header .github-nav{display:inline-flex;align-items:center;gap:8px;white-space:nowrap}header .github-nav svg{display:block;width:16px;height:16px;fill:currentColor;flex-shrink:0}
