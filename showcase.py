@@ -29,9 +29,13 @@ class Showcase:
   try:
    while True:
     await asyncio.sleep(15)
-    for token,s in list(self.sessions.items()):
-     if not s['websockets']and time.monotonic()-s['last_seen']>min(30,self.ttl)or time.monotonic()-s['last_seen']>self.ttl:await self.remove(token)
+    await self.expire_sessions()
   except asyncio.CancelledError:pass
+ async def expire_sessions(self):
+  now=time.monotonic()
+  for token,s in list(self.sessions.items()):
+   age=now-s['last_seen']
+   if (not s['websockets']and age>min(30,self.ttl))or age>self.ttl:await self.remove(token)
  async def session(self,request):
   token=request.cookies.get('wavepilot_showcase','');session=self.sessions.get(token)
   if session:session['last_seen']=time.monotonic();return token,session

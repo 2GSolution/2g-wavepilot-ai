@@ -33,4 +33,18 @@ class ShowcaseIsolation(unittest.IsolatedAsyncioTestCase):
     self.assertTrue((await get(b,'/api/state'))['showcase'])
    finally:await server.close()
 
+ async def test_expiry_removes_folder_and_new_visitor_starts_fresh(self):
+  import time
+  gateway=Showcase('http://localhost:8895',ttl=60,max_sessions=1);server=TestServer(gateway.app());await server.start_server();origin=str(server.make_url('')).rstrip('/')
+  try:
+   async with aiohttp.ClientSession(cookie_jar=aiohttp.CookieJar(unsafe=True))as first,aiohttp.ClientSession(cookie_jar=aiohttp.CookieJar(unsafe=True))as other:
+    async with first.get(origin+'/api/session')as response:self.assertEqual(response.status,200);initial=await response.json()
+    token,session=next(iter(gateway.sessions.items()));folder=Path(session['folder'].name)
+    async with other.get(origin+'/api/session')as response:self.assertEqual(response.status,503)
+    session['last_seen']=time.monotonic()-61;await gateway.expire_sessions()
+    self.assertFalse(folder.exists());self.assertFalse(gateway.sessions)
+    async with first.get(origin+'/api/session')as response:fresh=await response.json();self.assertNotEqual(fresh['csrf'],initial['csrf'])
+    self.assertNotIn(token,gateway.sessions)
+  finally:await server.close()
+
 if __name__=='__main__':unittest.main()

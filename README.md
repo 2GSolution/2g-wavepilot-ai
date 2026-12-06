@@ -2,7 +2,7 @@
 
 # Your radio. Now AI-connected.
 
-[![Checks](https://github.com/2GSolution/2g-wavepilot-ai/actions/workflows/checks.yml/badge.svg)](https://github.com/2GSolution/2g-wavepilot-ai/actions/workflows/checks.yml) · **[Documentation](https://wavepilot.moesabbah.dev)** · [Install](docs/getting-started.md) · [AI + MCP](docs/chatgpt-mcp.md) · [User guide](docs/user-guide.md) · [Support](docs/support.md)
+[![Checks](https://github.com/2GSolution/2g-wavepilot-ai/actions/workflows/checks.yml/badge.svg)](https://github.com/2GSolution/2g-wavepilot-ai/actions/workflows/checks.yml) · **[▶ Live demo](https://demo.wavepilot.moesabbah.dev/)** · **[Documentation](https://wavepilot.moesabbah.dev)** · [Install](docs/getting-started.md) · [AI + MCP](docs/chatgpt-mcp.md) · [User guide](docs/user-guide.md) · [Support](docs/support.md)
 
 **2G WavePilot AI** is a self-hosted software-defined radio workstation that brings a live web receiver, server-side recording and authenticated AI control into one shared experience.
 
@@ -22,6 +22,14 @@ Tune and listen in your browser. Ask ChatGPT or another compatible MCP client to
 [ChatGPT profile](https://chatgpt.com/u/moesabbah) · [OpenAI community](https://community.openai.com/u/moesabbah/)
 
 **[Documentation — wavepilot.moesabbah.dev](https://wavepilot.moesabbah.dev)** · [Installation & complete guides on GitHub](docs/getting-started.md)
+
+## Try it in your browser
+
+**[▶ Launch the live demo — no hardware or sign-in required](https://demo.wavepilot.moesabbah.dev/)**
+
+Explore the spectrum, waterfall, audio, complete presets, Radio Scout and scheduled recording with simulated signals. Every visitor has an isolated temporary session: changes and generated captures are discarded when the session expires, is reset or the demo service restarts. No file uploads, persistent account, private receiver access or paid AI requests. You may download a generated sample to your own device.
+
+[What the demo simulates](docs/showcase.md) · [Install your own receiver](docs/getting-started.md)
 
 ## Prefer us to install it for you?
 

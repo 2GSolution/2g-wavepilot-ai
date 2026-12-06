@@ -1,4 +1,6 @@
-# An optional hosted showcase
+# Live browser demo and temporary sessions
+
+**[▶ Open the live demo](https://demo.wavepilot.moesabbah.dev/)** — no hardware or sign-in required.
 
 The showcase lets visitors explore the workstation without a radio or a real account. It is a demonstration environment, separate from a normal hardware installation.
 
@@ -6,7 +8,7 @@ The showcase lets visitors explore the workstation without a radio or a real acc
 python wavepilot.py --showcase
 ```
 
-Or set `MODE=showcase` in your private Compose environment. Use your own stable HTTPS hostname and suitable hosting when publishing it. The proposed project domain has not been configured by this local checkout.
+Or set `MODE=showcase` in your private Compose environment. Use your own stable HTTPS hostname and suitable hosting when publishing it. The project demo runs at [demo.wavepilot.moesabbah.dev](https://demo.wavepilot.moesabbah.dev/); use a hostname you control for your own showcase.
 
 ## Session-only behavior
 
@@ -16,7 +18,7 @@ Or set `MODE=showcase` in your private Compose environment. Use your own stable 
 - Reset starts fresh. Closing/disconnecting is followed by a short reconnect grace period before abandoned-session cleanup.
 - Idle sessions expire, and all session state is discarded on server restart.
 
-The showcase uses temporary directories rather than the normal persistent data volume. Docker's `/tmp` mount is temporary. A final public host must size and monitor its temporary storage and compute appropriately.
+The hosted project demo stores visitor state on a temporary filesystem, with no persistent visitor-data volume. The showcase uses temporary directories rather than the normal persistent data volume. Docker's `/tmp` mount is temporary. A final public host must size and monitor its temporary storage and compute appropriately.
 
 ## Deliberate isolation boundaries
 

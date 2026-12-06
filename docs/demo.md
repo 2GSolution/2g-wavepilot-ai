@@ -2,6 +2,10 @@
 
 The demo is optional. To install a receiver you can actually listen to, start with [Installation](getting-started.md).
 
+## Try online
+
+**[▶ Launch the live browser demo](https://demo.wavepilot.moesabbah.dev/)** with an isolated temporary session. No installation or radio is required. Signals and AI opportunity cards are simulated; changes and captures do not persist. [Session details](showcase.md).
+
 ## Start the demo
 
 ```sh
