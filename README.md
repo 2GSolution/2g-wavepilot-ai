@@ -159,7 +159,7 @@ The same written guides are available through the local documentation website. P
 
 ## License & attribution
 
-The original project code is offered under **[PolyForm Noncommercial 1.0.0](LICENSE)**. This is source-available software with noncommercial terms, not an OSI open-source license. Preserve the license and the `Required Notice:` lines in [NOTICE] when redistributing.
+The original project code is offered under **[PolyForm Noncommercial 1.0.0](LICENSE)**. This is source-available software with noncommercial terms, not an OSI open-source license. Preserve the license and the `Required Notice:` lines in [NOTICE](NOTICE) when redistributing.
 
 For commercial uses outside the license's permitted purposes, contact **info@2-g.net** for separate permission. The unchanged license includes its own permissions for specified organizations; this README does not narrow or replace them. Third-party software and data keep their own terms: see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
