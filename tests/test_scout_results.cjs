@@ -1,0 +1,12 @@
+const fs=require('fs'),vm=require('vm'),assert=require('assert');
+const {ScoutResults}=vm.runInNewContext(fs.readFileSync(__dirname+'/../web/scout_results.js','utf8')+';({ScoutResults})');
+const now=Date.now(),rows=Array.from({length:80},(_,i)=>({name:i%2?'ISS voice':'METEOR test',norad:i,frequency:137100000+i*1000,mode:i%2?'NFM':'RAW',starts_at:new Date(now+(i+1)*60000).toISOString(),ends_at:new Date(now+(i+5)*60000).toISOString(),max_elevation:i%3?45:15,antenna_match:i%2?'outside':'inside'}));
+const first=ScoutResults.page(rows,{size:12},now);assert.equal(first.items.length,12);assert.equal(first.pages,7);
+const second=ScoutResults.page(rows,{size:12,page:2},now);assert.equal(second.items[0].index,12);
+const weather=ScoutResults.page(rows,{category:'weather',size:48},now);assert.equal(weather.total,40);assert(weather.items.every(x=>x.record.name==='METEOR test'));
+assert.equal(ScoutResults.page(rows,{query:'ISS',hours:1,elevation:30,antenna:'outside'},now).total,20);
+assert.equal(ScoutResults.page(rows,{query:'absent',page:7},now).page,1);
+assert.equal(ScoutResults.page(rows.concat(rows[0]),{},now).total,80);
+assert.equal(ScoutResults.page(rows,{query:'137.100000'},now).items[0].index,0);
+assert.equal(ScoutResults.antenna({frequency:137100000}).weather,true);assert.equal(ScoutResults.antenna({frequency:1701000000}).highBand,true);
+console.log('Scout pagination/search/category/window/elevation/antenna/original-index checks passed');

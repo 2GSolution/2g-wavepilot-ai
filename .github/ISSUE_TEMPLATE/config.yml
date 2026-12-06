@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Installation and usage guides
+    url: https://github.com/2GSolution/2g-wavepilot-ai/blob/main/docs/getting-started.md
+    about: Choose the installation path for your device and receiver.
+  - name: Private security report
+    url: https://github.com/2GSolution/2g-wavepilot-ai/security/policy
+    about: Read the private reporting instructions before sharing sensitive details.

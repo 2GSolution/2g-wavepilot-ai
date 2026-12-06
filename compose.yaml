@@ -1,0 +1,45 @@
+name: wavepilot-ai
+services:
+  wavepilot:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${PORT:-8895}:8000"
+    environment:
+      MODE: ${MODE:-demo}
+      DATA_DIR: /data/${MODE:-demo}
+      ORIGIN: ${ORIGIN:-http://localhost:8895}
+      RTL_HOST: ${RTL_HOST:-rtl-sdr}
+      RTL_PORT: ${RTL_PORT:-1234}
+    volumes:
+      - wavepilot-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+  rtl-sdr:
+    profiles: [usb]
+    build:
+      context: .
+      dockerfile: containers/rtl-source.Dockerfile
+    restart: unless-stopped
+    volumes:
+      - /dev/bus/usb:/dev/bus/usb
+    device_cgroup_rules:
+      - "c 189:* rwm"
+    expose: ["1234"]
+    # No host TCP port: only the workstation's private container network.
+  tunnel:
+    profiles: [internet]
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
+    depends_on: [wavepilot]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+volumes:
+  wavepilot-data:

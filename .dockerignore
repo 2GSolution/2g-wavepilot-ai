@@ -1,0 +1,10 @@
+.git
+.venv
+.local
+data
+.env*
+__pycache__
+*.wav
+*.cu8
+*.pem
+*.key

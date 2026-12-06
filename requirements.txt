@@ -1,0 +1,5 @@
+aiohttp>=3.10,<4
+numpy>=1.26,<3
+scipy>=1.11,<2
+skyfield>=1.49,<2
+pywebpush>=2,<3

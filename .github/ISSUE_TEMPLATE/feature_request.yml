@@ -1,0 +1,19 @@
+name: Feature request
+description: Suggest a practical receiver, AI or workflow improvement.
+title: "[Feature]: "
+labels: [enhancement]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: What are you trying to do?
+      description: Describe the radio or AI workflow and the result you need.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+      description: Include relevant hardware or client limitations and alternatives you have tried.
+    validations:
+      required: true

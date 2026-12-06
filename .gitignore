@@ -1,0 +1,17 @@
+.venv/
+.local/
+data/
+.env
+.env.*
+!.env.example
+__pycache__/
+*.py[cod]
+.DS_Store
+*.wav
+*.cu8
+*.sigmf-*
+*.pem
+*.key
+initial-access.txt
+auth.json
+ai-private.json

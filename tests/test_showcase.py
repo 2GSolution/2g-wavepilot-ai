@@ -1,0 +1,36 @@
+import asyncio,json,sys,tempfile,unittest
+from urllib.parse import urlsplit
+from pathlib import Path
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+import aiohttp
+from aiohttp.test_utils import TestServer
+from showcase import Showcase
+
+class ShowcaseIsolation(unittest.IsolatedAsyncioTestCase):
+ async def test_visitors_are_isolated_and_reset_discards_session_files(self):
+  gateway=Showcase('http://localhost:8895',ttl=60,max_sessions=3);server=TestServer(gateway.app());await server.start_server();origin=str(server.make_url('')).rstrip('/')
+  async with aiohttp.ClientSession(cookie_jar=aiohttp.CookieJar(unsafe=True))as a,aiohttp.ClientSession(cookie_jar=aiohttp.CookieJar(unsafe=True))as b:
+   try:
+    async def get(client,path):
+     async with client.get(origin+path)as r:self.assertEqual(r.status,200);return await r.json()
+    first=await get(a,'/api/session');second=await get(b,'/api/session');self.assertNotEqual(first['csrf'],second['csrf']);self.assertEqual(len(gateway.sessions),2)
+    paths=[Path(s['folder'].name)for s in gateway.sessions.values()]
+    headers={'X-CSRF-Token':first['csrf']}
+    async with a.post(origin+'/api/command',json={'name':'radio_tune','arguments':{'frequency':101100000,'mode':'NFM'}},headers=headers)as r:self.assertEqual(r.status,200)
+    self.assertEqual((await get(a,'/api/state'))['settings']['channels'][0]['frequency'],101100000);self.assertEqual((await get(b,'/api/state'))['settings']['channels'][0]['frequency'],100100000)
+    async with a.post(origin+'/api/command',json={'name':'recording_start','arguments':{'kind':'audio','duration':.15}},headers=headers)as r:self.assertEqual(r.status,200)
+    await asyncio.sleep(.45)
+    async with a.post(origin+'/api/command',json={'name':'recordings_list','arguments':{}},headers=headers)as r:record=(await r.json())[0]
+    link=urlsplit(record['download_url'])
+    async with a.get(origin+link.path+'?'+link.query,headers={'Range':'bytes=0-43'})as r:
+     self.assertEqual(r.status,206);self.assertEqual(r.headers['Content-Length'],'44');self.assertEqual((await r.read())[:4],b'RIFF')
+    async with a.post(origin+'/api/command',json={'name':'frequency_import','arguments':{'data':{}}},headers=headers)as r:self.assertEqual(r.status,403)
+    async with a.post(origin+'/api/ai/settings',json={'enabled':True},headers=headers)as r:self.assertEqual(r.status,403)
+    async with a.post(origin+'/api/anything',data=b'uploaded',headers={'Content-Type':'multipart/form-data; boundary=example'})as r:self.assertEqual(r.status,415)
+    async with a.post(origin+'/mcp',json={})as r:self.assertEqual(r.status,403)
+    async with a.post(origin+'/api/showcase/reset',json={})as r:self.assertEqual(r.status,200)
+    self.assertEqual(len(gateway.sessions),1);self.assertEqual(sum(p.exists()for p in paths),1)
+    self.assertTrue((await get(b,'/api/state'))['showcase'])
+   finally:await server.close()
+
+if __name__=='__main__':unittest.main()

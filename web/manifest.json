@@ -1,0 +1,16 @@
+{
+  "name": "2G WavePilot AI",
+  "short_name": "WavePilot AI",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#121019",
+  "theme_color": "#121019",
+  "icons": [
+    {
+      "src": "/static/brand/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
