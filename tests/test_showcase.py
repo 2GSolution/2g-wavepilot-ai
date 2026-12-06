@@ -47,4 +47,23 @@ class ShowcaseIsolation(unittest.IsolatedAsyncioTestCase):
     self.assertNotIn(token,gateway.sessions)
   finally:await server.close()
 
+ async def test_stale_requests_after_reset_do_not_allocate_or_rewrite_session_cookie(self):
+  gateway=Showcase('http://localhost:8895',ttl=60,max_sessions=2);server=TestServer(gateway.app());await server.start_server();origin=str(server.make_url('')).rstrip('/')
+  try:
+   async with aiohttp.ClientSession(cookie_jar=aiohttp.CookieJar(unsafe=True))as client:
+    async with client.get(origin+'/api/session')as response:initial=await response.json();self.assertIn('wavepilot_showcase',response.cookies)
+    old_token=next(iter(gateway.sessions))
+    async with client.get(origin+'/api/state')as response:self.assertNotIn('wavepilot_showcase',response.cookies)
+    ws=await client.ws_connect(origin+'/ws');await ws.receive_json()
+    async with client.post(origin+'/api/showcase/reset',json={})as response:self.assertEqual(response.status,200)
+    await ws.close();self.assertEqual(len(gateway.sessions),0)
+    for path in ['/api/state','/ws','/favicon.ico']:
+     async with client.get(origin+path,headers={'Cookie':'wavepilot_showcase='+old_token})as response:self.assertEqual(response.status,404 if path=='/favicon.ico'else 409);self.assertNotIn('wavepilot_showcase',response.cookies)
+    self.assertEqual(len(gateway.sessions),0)
+    async with client.head(origin+'/')as response:self.assertEqual(response.status,200)
+    self.assertEqual(len(gateway.sessions),0)
+    async with client.get(origin+'/api/session')as response:fresh=await response.json()
+    self.assertNotEqual(initial['csrf'],fresh['csrf']);self.assertEqual(len(gateway.sessions),1)
+  finally:await server.close()
+
 if __name__=='__main__':unittest.main()

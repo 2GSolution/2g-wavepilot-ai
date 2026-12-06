@@ -53,8 +53,12 @@ class Showcase:
    except BaseException:await runner.cleanup();folder.cleanup();raise
    token=secrets.token_urlsafe(32);session={'url':url,'cookie':cookie,'runner':runner,'folder':folder,'last_seen':time.monotonic(),'websockets':set()};self.sessions[token]=session
    return token,session
- def cookie(self,response,token):response.set_cookie('wavepilot_showcase',token,httponly=True,secure=self.origin.startswith('https:'),samesite='Lax',path='/')
+ def cookie(self,response,token,request):
+  response.headers['Cache-Control']='no-store'
+  # In-flight responses from a discarded session must never overwrite a newer cookie.
+  if request.cookies.get('wavepilot_showcase')!=token:response.set_cookie('wavepilot_showcase',token,httponly=True,secure=self.origin.startswith('https:'),samesite='Lax',path='/')
  async def route(self,request):
+  if request.method=='HEAD'and request.path=='/':return web.Response(status=200,headers={'Content-Type':'text/html','Cache-Control':'no-store'})
   if request.path.startswith(('/mcp','/oauth/','/.well-known/')):return web.json_response({'error':'This is an isolated browser showcase. External MCP authorization belongs to your own normal-mode installation.','guide':'/docs/chatgpt-mcp.html'},status=403)
   if request.content_type.startswith('multipart/'):raise web.HTTPUnsupportedMediaType(text='File uploads are not part of the session demo.')
   if request.path.startswith('/api/push/'):raise web.HTTPForbidden(text='The session demo uses in-page alerts only.')
@@ -62,6 +66,12 @@ class Showcase:
   if request.method=='POST'and request.headers.get('Origin')not in [None,self.origin]:raise web.HTTPForbidden()
   if request.path=='/api/showcase/reset'and request.method=='POST':
    await self.remove(request.cookies.get('wavepilot_showcase',''));response=web.json_response({'ok':True});response.del_cookie('wavepilot_showcase');return response
+  existing=request.cookies.get('wavepilot_showcase','')
+  if existing not in self.sessions and not(request.method=='GET'and request.path in ['/','/api/session']):
+   # Only an intentional page/session bootstrap may allocate a visitor instance.
+   # Stale API requests, closed websockets and favicons cannot consume new slots.
+   status=409 if request.path.startswith(('/api/','/ws','/files/'))else 404
+   return web.json_response({'error':'Your temporary demo session expired. Reload the page to start a fresh session.'if status==409 else 'Not found'},status=status,headers={'Cache-Control':'no-store'})
   body=await request.read()
   if request.path=='/api/command'and request.method=='POST':
    try:value=json.loads(body)
@@ -75,7 +85,7 @@ class Showcase:
    for key in ['Range','If-Range']:
     if key in request.headers:headers[key]=request.headers[key]
   if request.path=='/ws':
-   ws=web.WebSocketResponse(heartbeat=20);self.cookie(ws,token);await ws.prepare(request);session['websockets'].add(ws)
+   ws=web.WebSocketResponse(heartbeat=20);self.cookie(ws,token,request);await ws.prepare(request);session['websockets'].add(ws)
    try:
     async with self.client.ws_connect(session['url']+'/ws',headers=headers,heartbeat=20)as upstream:
      async def outgoing():
@@ -97,12 +107,12 @@ class Showcase:
    response_headers={k:v for k,v in upstream.headers.items()if k.lower()not in ['content-length','transfer-encoding','connection','set-cookie']}
    if request.path.startswith('/files/'):
     if 'Content-Length'in upstream.headers:response_headers['Content-Length']=upstream.headers['Content-Length']
-    response=web.StreamResponse(status=upstream.status,headers=response_headers);self.cookie(response,token);await response.prepare(request)
+    response=web.StreamResponse(status=upstream.status,headers=response_headers);self.cookie(response,token,request);await response.prepare(request)
     async for chunk in upstream.content.iter_chunked(65536):await response.write(chunk)
     await response.write_eof();return response
    data=await upstream.read()
    if request.path=='/'and upstream.status==200:data=data.replace(b'<html lang=',b'<html data-showcase="true" lang=',1)
-   response=web.Response(body=data,status=upstream.status,headers=response_headers);self.cookie(response,token);return response
+   response=web.Response(body=data,status=upstream.status,headers=response_headers);self.cookie(response,token,request);return response
  def app(self):
   app=web.Application(client_max_size=262144);app.on_startup.append(self.start);app.on_cleanup.append(self.close)
   async def docs(request):return web.FileResponse(ROOT/'site/index.html')
