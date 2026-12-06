@@ -1,0 +1,4 @@
+# Generated documentation and artwork are excluded from source-language metrics.
+site/** linguist-generated=true
+docs/assets/** linguist-vendored=true
+web/brand/** linguist-generated=true

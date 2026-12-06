@@ -17,7 +17,11 @@ Tune and listen in your browser. Ask ChatGPT or another compatible MCP client to
 | [MoeSabbah](https://moesabbah.dev) | Creator & Lead Developer |
 | [2G Solution LLC](https://2-g.net/) | Brand & Project Support |
 
-[Website](https://moesabbah.dev) · [ChatGPT profile](https://chatgpt.com/u/moesabbah) · [OpenAI community](https://community.openai.com/u/moesabbah/)
+**[2G website — 2-g.net](https://2-g.net/) · [MoeSabbah bio — bio.moesabbah.dev](https://bio.moesabbah.dev/) · [moesabbah.dev](https://moesabbah.dev)**
+
+[ChatGPT profile](https://chatgpt.com/u/moesabbah) · [OpenAI community](https://community.openai.com/u/moesabbah/)
+
+**Documentation:** [Installation & complete guides](docs/getting-started.md). **Planned documentation portal:** [wavepilot.moesabbah.dev](https://wavepilot.moesabbah.dev) — awaiting DNS and deployment; use the repository guides today.
 
 ## Prefer us to install it for you?
 
