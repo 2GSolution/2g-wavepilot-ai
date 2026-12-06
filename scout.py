@@ -17,6 +17,7 @@ class Scout:
  def __init__(self,data,radio,publish,offline=False,origin='https://radio.example.com'):
   self.data=Path(data);self.radio=radio;self.publish=publish;self.offline=offline;self.origin=origin;self.user_provider=lambda _:None
   self.path=self.data/'scout.json';self.state=json.loads(self.path.read_text())if self.path.exists()else {'settings':{'latitude':None,'longitude':None,'altitude':0,'antenna':'','timezone':'UTC','minimum_elevation':10,'lead_minutes':10,'quiet_start':23,'quiet_end':7},'alerts':[],'jobs':[],'notifications':[],'stations':[],'subscriptions':[],'sources':{}}
+  self.schedule_changed=asyncio.Event()
   self.settings=self.state['settings'];self.settings.setdefault('antenna_min_mhz',None);self.settings.setdefault('antenna_max_mhz',None);self.forecast=[];self.catalog=[];self.busy=False;self.task=None;self.refresh_task=None;self.error=None;self.updated=None;self.predict_generation=0;self.refresh_again=False;self.stopping=False
  def save(self):
   tmp=self.path.with_suffix('.tmp');tmp.write_text(json.dumps(self.state,ensure_ascii=False));tmp.chmod(0o600);tmp.replace(self.path)
@@ -219,7 +220,17 @@ class Scout:
    lo,hi=self.settings.get('antenna_min_mhz'),self.settings.get('antenna_max_mhz');p['antenna_match']='unknown'if lo is None else 'inside'if lo<=p['frequency']/1e6<=hi else 'outside'
   if self.settings.get('antenna_min_mhz')is not None:passes.sort(key=lambda p:(p['antenna_match']!='inside',p['starts_at']))
   return {'settings':self.settings,'location_set':self.has_location(),'refreshing':self.busy,'updated_at':self.updated,'error':self.error,'sources':self.state['sources'],'advice':advice,'passes':passes,'broadcasts':broadcasts[:40],'broadcast_count':len(broadcasts),'detected':detected,'nearby':sorted(custom+[b for b in broadcasts if 'distance_km'in b],key=lambda p:p.get('distance_km',1e10))[:12],'alerts':self.alert_state(),'provenance_notice':'predicted/scheduled/catalogued are not verified RF reception'}
- def alert_state(self):return {k:self.state[k]for k in ['alerts','jobs','notifications']}
+ def assessed_job(self,job):
+  result=dict(job)
+  if job.get('status')in ['started','completed']and job.get('recording_id'):
+   capture=self.radio.capture_metadata(job['recording_id'])
+   if capture and capture.get('status')!='recording':
+    result['status']=capture['status']
+    for key in ['error','sample_duration_seconds','coverage_percent','duration_requested']:
+     if key in capture:result[key]=capture[key]
+  return result
+ def alert_state(self):return {'alerts':self.state['alerts'],'jobs':[self.assessed_job(j)for j in self.state['jobs']],'notifications':self.state['notifications']}
+
  async def save_alert(self,a):
   if a.get('delete'):
    self.state['alerts']=[x for x in self.state['alerts']if x['id']!=a.get('id')];self.save();return self.alert_state()
@@ -235,7 +246,7 @@ class Scout:
   if j.get('delete'):
    self.state['jobs']=[x for x in self.state['jobs']if x['id']!=j.get('id')];self.save();return self.alert_state()
   if epoch(j['at'])<time.time()or not 500000<=j['frequency']<=1766000000 or j.get('kind')not in ['audio','iq']or not isinstance(j['duration'],(int,float))or not math.isfinite(j['duration'])or j['duration']<=0 or j.get('mode','NFM')not in ['NFM','WFM','AM','DSB','USB','LSB','CW','RAW']:raise ValueError('invalid_recording_job')
-  item={**j,'id':j.get('id')or uuid.uuid4().hex,'status':'pending'};self.state['jobs']=[x for x in self.state['jobs']if x['id']!=item['id']];self.state['jobs'].append(item);self.save();return item
+  item={**j,'id':j.get('id')or uuid.uuid4().hex,'status':'pending'};self.state['jobs']=[x for x in self.state['jobs']if x['id']!=item['id']];self.state['jobs'].append(item);self.save();self.schedule_changed.set();return item
  async def notify(self,title,body,tag):
   note={'id':uuid.uuid4().hex,'title':title,'body':body,'tag':tag,'at':now_iso(),'read':False,'silent':self.is_quiet()};self.state['notifications'].append(note);self.state['notifications']=self.state['notifications'][-100:];self.save();await self.publish({'type':'notification','notification':note})
   if self.is_quiet():return
@@ -272,7 +283,11 @@ class Scout:
     await self.tick()
    except asyncio.CancelledError:raise
    except Exception as e:self.error=type(e).__name__
-   await asyncio.sleep(10)
+   self.schedule_changed.clear();now=time.time()
+   due=[epoch(j['at'])for j in self.state['jobs']if j.get('status')=='pending'and epoch(j['at'])>now]
+   delay=min(10,max(.02,min(due)-now))if due else 10
+   try:await asyncio.wait_for(self.schedule_changed.wait(),delay)
+   except asyncio.TimeoutError:pass
  async def tick(self):
   changed=False;now=time.time()
   for a in self.state['alerts']:
@@ -285,11 +300,9 @@ class Scout:
    if due:
     a['status']='notified';changed=True;await self.notify('Radio Scout',a.get('label','Receiver opportunity'),a['id'])
   for j in self.state['jobs']:
-   if j['status']=='started'and j.get('recording_id')not in self.radio.recordings:
-    path=self.radio.record_dir/(j.get('recording_id','')+'.json')
-    if path.exists():
-     capture=json.loads(path.read_text())
-     if capture.get('status')!='recording':j['status']=capture['status'];changed=True
+   if j['status']in ['started','completed']and j.get('recording_id'):
+    assessed=self.assessed_job(j)
+    if assessed!=j:j.update(assessed);changed=True
    if j['status']!='pending'or epoch(j['at'])>now:continue
    user=self.user_provider(j.get('user_id','owner'))
    if not user or user['role']!='full':j.update(status='blocked',error='permission_revoked');changed=True;continue
@@ -297,7 +310,7 @@ class Scout:
    if j.get('requires_location')and not self.has_location():continue
    if self.radio.recordings or self.radio.source!='rtl_tcp':j.update(status='blocked',error='receiver_busy');changed=True;continue
    try:
-    await self.radio.tune(j['frequency'],j.get('mode','NFM'),j.get('bandwidth'),'schedule');await self.radio.start('schedule');capture=await self.radio.record(j['kind'],j['duration'],actor='schedule');j.update(status='started',recording_id=capture['id']);await self.notify('Radio Scout','Scheduled capture started',j['id'])
+    await self.radio.tune(j['frequency'],j.get('mode','NFM'),j.get('bandwidth'),'schedule');await self.radio.start('schedule');capture=await self.radio.record(j['kind'],j['duration'],actor='schedule',schedule=j);j.update(status='started',recording_id=capture['id']);await self.notify('Radio Scout','Scheduled capture started',j['id'])
    except Exception as e:j.update(status='failed',error=str(e))
    changed=True
   if changed:self.save();await self.publish({'type':'scout_changed'})

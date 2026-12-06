@@ -29,3 +29,16 @@ IQ is the complete sampled span and can consume much more storage than audio. Pl
 ## Temporary showcase behavior
 
 The same form and workflow can be explored in the session showcase with generated RF. Jobs and files exist only in that visitor's temporary session and are discarded with it. A showcase schedule is not a persistent overnight recording service; use your normal installation for that.
+
+
+## Captured samples and integrity
+
+Baseband recording saves the full interleaved unsigned 8-bit IQ source before live demodulation or spectrum rendering. VFO audio settings and filter width do not crop a baseband file. A CU8 capture of `duration × sample_rate` complex samples contains `duration × sample_rate × 2` payload bytes. For example, 10 seconds at 1.024 MSPS is exactly 20,480,000 bytes. WAV audio uses mono 16-bit PCM at 48 kHz; its header is additional to the sample payload.
+
+The capture has both a sample target and a bounded wall-clock deadline. It finishes normally when the requested samples have actually been written and flushed. A short packet-arrival grace period allows an in-flight block to finish; it does not stretch a missed pass indefinitely. Live DSP uses a separate bounded queue, so slow waterfall/audio processing cannot evict recorded IQ. If live DSP cannot keep up during an audio recording, skipped source samples are recorded as an integrity failure rather than silently labelled complete.
+
+The library shows **Captured duration**, requested duration and **Sample coverage**. `completed` means the sample target was verified, `incomplete` means samples or processing were short, `interrupted` means a source/I/O failure, and `stopped` means a requested capture was ended early by an operator. The same checks apply to manual and scheduled captures. Source disconnection closes the interrupted capture; automatic receiver recovery does not append a new stream across a hidden gap.
+
+Older captures are assessed from their actual file size/sample count when listed. A file formerly labelled completed can therefore appear incomplete without altering its IQ payload or original metadata. Scheduler results follow that file assessment. Keep the original file: missing historical RF samples cannot be recreated or filled with fabricated data.
+
+For decoding, use the source sample rate and center frequency recorded in its metadata/SigMF sidecar, which can differ from the VFO frequency. A complete file verifies stored samples; signal quality and decoder compatibility still determine whether reception decodes successfully.

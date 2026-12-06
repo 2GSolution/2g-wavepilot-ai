@@ -4,6 +4,7 @@ No radio sample/CPU/RAM caps. Subscriber queues bound stale network data only.
 """
 import asyncio, copy, datetime, json, math, os, shutil, struct, time, uuid, wave
 from pathlib import Path
+from capture import CaptureFile,describe_capture,save_metadata
 import numpy as np
 from scipy import signal
 
@@ -74,6 +75,7 @@ class Radio:
   self.publish=publish;self.state=copy.deepcopy(DEFAULT);self.state['display']={'minimum':-110,'maximum':-10,'zoom':1,'peak_hold':False};self.running=False;self.error='';self.source='rtl_tcp';self.task=None;self.writer=None;self.reader=None
   self.lock=asyncio.Lock();self.recordings={};self.demods={};self.levels={};self.seq=0;self.actor='system';self.changed=utc();self.bytes=0;self.started=0.;self.scan_task=None;self.scan_state=None;self.last_fft=None;self.fft_time=0.;self.fft_smoothed=None
   self.spectra=[];self.events=[];self.last_audio=b'';self.playback=None;self.live_settings=None;self.connecting=False
+  self.pipeline_stats={'dsp_dropped_blocks':0,'capture_io_ms':0.,'dsp_ms':0.,'dsp_error':''};self.processing_task=None;self.capture_clock_task=None;self._dsp_reset_pending=False;self.capture_progress_at=0.
   p=self.data/'radio.json'
   if p.exists():
    try:self.state.update(json.loads(p.read_text()))
@@ -92,7 +94,7 @@ class Radio:
   p=self.data/'radio.json';tmp=p.with_suffix('.tmp');tmp.write_text(json.dumps(self.state));tmp.replace(p)
  def status(self):
   space=shutil.disk_usage(self.data)
-  return {'settings':copy.deepcopy(self.state),'running':self.running,'source':self.source,'error':self.error,'revision':self.seq,'actor':self.actor,'changed':self.changed,'last_action':self.events[-1]['action'] if self.events else '', 'playback':{k:v for k,v in (self.playback or {}).items()if k!='file'},'levels':self.levels.copy(),'recordings':[self.public_record(x['meta']) for x in self.recordings.values()],'scan':self.scan_state,'storage':{'total':space.total,'free':space.free},'received_bytes':self.bytes,'uptime_seconds':round(time.monotonic()-self.started,1) if self.running else 0,'audio_sample_rate':48000,'capabilities':{'modes':MODES,'sample_rates':RATES,'gains':GAINS,'frequency_min':500000,'frequency_max':1766000000,'multi_vfo':True,'meter_unit':'dBFS','wfm_stereo':False,'iq_replay':True}}
+  return {'settings':copy.deepcopy(self.state),'running':self.running,'source':self.source,'error':self.error,'revision':self.seq,'actor':self.actor,'changed':self.changed,'last_action':self.events[-1]['action'] if self.events else '', 'playback':{k:v for k,v in (self.playback or {}).items()if k!='file'},'levels':self.levels.copy(),'recordings':[self.public_record(x['meta']) for x in self.recordings.values()],'scan':self.scan_state,'storage':{'total':space.total,'free':space.free},'received_bytes':self.bytes,'uptime_seconds':round(time.monotonic()-self.started,1) if self.running else 0,'capture_pipeline':self.pipeline_stats.copy(),'audio_sample_rate':48000,'capabilities':{'modes':MODES,'sample_rates':RATES,'gains':GAINS,'frequency_min':500000,'frequency_max':1766000000,'multi_vfo':True,'meter_unit':'dBFS','wfm_stereo':False,'iq_replay':True}}
  async def notify(self,actor,action):
   self.seq+=1;self.actor=actor;self.changed=utc();self.log(action,actor);await self.publish({'type':'state','state':self.status()})
  async def configure(self,patch,actor='dashboard'):
@@ -182,6 +184,7 @@ class Radio:
   self.running=True;self.source='rtl_tcp';self.started=time.monotonic();self.demods={};self.bytes=0;self.task=asyncio.create_task(self.run());await self.notify(actor,'start');return self.status()
  async def stop(self,actor='dashboard'):
   if self.scan_task and self.scan_task is not asyncio.current_task():self.scan_task.cancel();self.scan_task=None;self.scan_state=None
+  for rid in list(self.recordings):await self.stop_recording(rid,actor,reason='user_stop')
   if self.task:
    task=self.task;self.task=None;task.cancel()
    if task is not asyncio.current_task():
@@ -233,72 +236,196 @@ class Radio:
   for y in audio.values():mixed[:len(y)]+=y
   pcm=(np.clip(mixed,-1,1)*32767).astype('<i2').tobytes()
   return pcm,audio,levels,spectrum
- async def run(self):
-  try:
-   while self.running:
-    tick=time.monotonic()
-    if self.source=='recording':
-     f=self.playback['file'];raw=f.read(65536)
-     if not raw:
-      if self.playback['loop']:f.seek(0);self.demods={};continue
-      break
-     if len(raw)%2:raw=raw[:-1]
-     self.playback['position']=f.tell()/(self.state['sample_rate']*2)
-    else:raw=await asyncio.wait_for(self.reader.readexactly(65536),5)
-    self.bytes+=len(raw);s=copy.deepcopy(self.state)
-    pcm,audio,self.levels,fft=await asyncio.to_thread(self.process,raw,s)
+ async def _append_capture(self,rid,data):
+  rec=self.recordings.get(rid)
+  if rec is None or rec.get('finishing'):return
+  if shutil.disk_usage(self.data).free<256*1024*1024:
+   rec['meta']['error']='Storage reserve reached';await self.stop_recording(rid,'system',reason='storage_reserve');return
+  capture=rec['capture'];started=time.monotonic()
+  try:complete=await capture.append(data)
+  except OSError as e:
+   rec['meta']['error']='Capture write failed: '+str(e)
+   if rid in self.recordings:await self.stop_recording(rid,'system',reason='write_error')
+   return
+  self.pipeline_stats['capture_io_ms']=round((time.monotonic()-started)*1000,2)
+  m=rec['meta'];m.update(payload_bytes=capture.payload_bytes,bytes=capture.payload_bytes+(44 if m['kind']=='audio'and capture.payload_bytes else 0),captured_sample_count=capture.payload_bytes//2,sample_duration_seconds=round(capture.payload_bytes/2/capture.rate,6))
+  if capture.target:m['coverage_percent']=round(min(100,capture.payload_bytes/(capture.target*2)*100),4)
+  if complete and rid in self.recordings:await self.stop_recording(rid,'timer',reason='sample_target')
+ def _dropped_dsp_block(self,block):
+  raw,settings,ids=block;self.pipeline_stats['dsp_dropped_blocks']+=1;self._dsp_reset_pending=True
+  for rid in ids:
+   rec=self.recordings.get(rid)
+   if rec and not rec.get('finishing')and rec['meta']['kind']=='audio':rec['meta']['dsp_dropped_source_samples']=rec['meta'].get('dsp_dropped_source_samples',0)+len(raw)//2
+ async def _process_blocks(self,queue):
+  while True:
+   block=await queue.get();raw,settings,ids=block
+   try:
+    if self._dsp_reset_pending:self.demods={};self.fft_smoothed=None;self._dsp_reset_pending=False
+    start=time.monotonic();work=asyncio.create_task(asyncio.to_thread(self.process,raw,settings))
+    try:pcm,audio,self.levels,fft=await asyncio.shield(work)
+    except asyncio.CancelledError:await work;raise
+    elapsed=round((time.monotonic()-start)*1000,2);self.pipeline_stats.update(dsp_ms=elapsed,dsp_error='')
+    if hasattr(self,'stream_stats'):self.stream_stats['dsp_ms']=elapsed
     self.last_audio=pcm
-    for rid,rec in list(self.recordings.items()):
-     if shutil.disk_usage(self.data).free<256*1024*1024:
-      rec['meta']['error']='Storage reserve reached';await self.stop_recording(rid,'system');continue
-     if rec['meta']['kind']=='iq':rec['file'].write(raw)
-     else:
-      y=audio.get(rec['meta']['channel_id']);
-      if y is not None:rec['file'].writeframesraw((y*32767).astype('<i2').tobytes())
-     rec['meta']['bytes']+=len(raw) if rec['meta']['kind']=='iq' else len(y)*2 if y is not None else 0
-     if rec['until'] and time.monotonic()>=rec['until']:await self.stop_recording(rid,'timer')
+    for rid in ids:
+     rec=self.recordings.get(rid)
+     if rec and not rec.get('finishing')and rec['meta']['kind']=='audio':
+      samples=audio.get(rec['meta']['channel_id'])
+      if samples is None:
+       rec['meta']['error']='Recorded audio channel disappeared';await self.stop_recording(rid,'system',reason='channel_missing')
+      else:await self._append_capture(rid,(np.clip(samples,-1,1)*32767).astype('<i2').tobytes())
     await self.publish(pcm)
     if fft is not None:
-     self.last_fft={'type':'spectrum','bins':fft,'center_frequency':s['center_frequency'],'sample_rate':s['sample_rate'],'levels':self.levels,'captures':[{'id':x['meta']['id'],'bytes':x['meta']['bytes']}for x in self.recordings.values()],'playback':{k:v for k,v in (self.playback or {}).items()if k!='file'}};await self.publish(self.last_fft)
-    if self.source=='recording':await asyncio.sleep(max(0,len(raw)/(s['sample_rate']*2)-(time.monotonic()-tick)))
+     progress=[{k:r['meta'].get(k)for k in ['id','bytes','payload_bytes','sample_duration_seconds','coverage_percent']}for r in self.recordings.values()]
+     self.last_fft={'type':'spectrum','stream':{**getattr(self,'stream_stats',{}),'pipeline':self.pipeline_stats.copy()},'bins':fft,'center_frequency':settings['center_frequency'],'sample_rate':settings['sample_rate'],'levels':self.levels,'captures':progress,'playback':{k:v for k,v in(self.playback or{}).items()if k!='file'}}
+     await self.publish(self.last_fft)
+   except asyncio.CancelledError:raise
+   except Exception as e:
+    self.pipeline_stats['dsp_error']=str(e)or type(e).__name__;self.demods={}
+    for rid in ids:
+     rec=self.recordings.get(rid)
+     if rec and not rec.get('finishing')and rec['meta']['kind']=='audio':
+      rec['meta']['error']='Audio processing failed: '+self.pipeline_stats['dsp_error'];await self.stop_recording(rid,'system',reason='dsp_error')
+    # A rendering/DSP failure must not kill the raw IQ producer.
+    await asyncio.sleep(.01)
+   finally:queue.task_done()
+ async def _capture_clock(self):
+  while self.recordings:
+   await asyncio.sleep(.1);now=time.monotonic()
+   for rid,rec in list(self.recordings.items()):
+    if rec['until']and now>=rec['until']+rec['grace']and rid in self.recordings:
+     await self.stop_recording(rid,'timer',reason='sample_shortfall')
+ async def run(self):
+  failed=False;generation=getattr(self,'generation',0);queue=asyncio.Queue(maxsize=32)
+  self.processing_task=asyncio.create_task(self._process_blocks(queue));self._dsp_reset_pending=False
+  try:
+   while self.running:
+    tick=time.monotonic();eof=False
+    if self.source=='recording':
+     file=self.playback['file'];raw=file.read(65536)
+     if not raw:
+      if self.playback['loop']:file.seek(0);self._dsp_reset_pending=True;continue
+      break
+     self.playback['position']=file.tell()/(self.state['sample_rate']*2)
+    else:
+     try:raw=await asyncio.wait_for(self.reader.readexactly(65536),getattr(self,'iq_timeout',5))
+     except asyncio.IncompleteReadError as e:raw=e.partial;eof=True
+     if not raw:raise ConnectionError('IQ stream ended')
+     now=time.monotonic()
+     if hasattr(self,'stream_stats'):
+      if self.last_iq:self.stream_stats['max_iq_gap_ms']=max(self.stream_stats['max_iq_gap_ms'],round((now-self.last_iq)*1000,1))
+      self.last_iq=now;self.stream_stats['iq_blocks']+=1
+      if not self.healthy_since:self.healthy_since=now
+      if self.recovery.get('state')!='healthy':
+       self.recovery.update(state='healthy',reason='');self.recovery_event('recovery_iq_resumed',attempt=self.recovery_step);await self.notify('system','iq_resumed')
+      if now-self.healthy_since>=60:self.recovery_step=0
+    raw=raw[:len(raw)//2*2]
+    if raw:
+     self.bytes+=len(raw);settings=copy.deepcopy(self.state);ids=tuple(self.recordings)
+     # First preserve the full interleaved CU8 source. DSP never gates this path.
+     for rid in ids:
+      rec=self.recordings.get(rid)
+      if rec and rec['meta']['kind']=='iq':await self._append_capture(rid,raw)
+     if self.recordings and time.monotonic()-self.capture_progress_at>=.25:
+      self.capture_progress_at=time.monotonic();await self.publish({'type':'capture_progress','captures':[{k:r['meta'].get(k)for k in ['id','bytes','payload_bytes','sample_duration_seconds','coverage_percent']}for r in self.recordings.values()]})
+     block=(raw,settings,ids)
+     if queue.full():self._dropped_dsp_block(queue.get_nowait());queue.task_done()
+     queue.put_nowait(block)
+    if eof:raise ConnectionError('IQ stream ended after a partial TCP block')
+    if self.source=='recording':await asyncio.sleep(max(0,len(raw)/(settings['sample_rate']*2)-(time.monotonic()-tick)))
   except asyncio.CancelledError:pass
-  except Exception as e:self.error=str(e) or type(e).__name__
+  except Exception as e:
+   failed=True
+   if hasattr(self,'healthy_since'):self.healthy_since=0.
+   self.error=('IQ stream stalled: 'if self.source=='rtl_tcp'else '')+(str(e)or type(e).__name__)
   finally:
    self.running=False
+   if failed:
+    try:await asyncio.wait_for(queue.join(),2)
+    except asyncio.TimeoutError:pass
+   if self.processing_task:
+    self.processing_task.cancel()
+    try:await self.processing_task
+    except asyncio.CancelledError:pass
+    self.processing_task=None
+   while not queue.empty():self._dropped_dsp_block(queue.get_nowait());queue.task_done()
    if self.writer:self.writer.close();self.writer=None
-   for rid in list(self.recordings):await self.stop_recording(rid,'system')
+   for rid in list(self.recordings):await self.stop_recording(rid,'system',reason='source_error'if failed else 'receiver_stopped')
+   if self.capture_clock_task and self.capture_clock_task is not asyncio.current_task():
+    self.capture_clock_task.cancel()
+    try:await self.capture_clock_task
+    except asyncio.CancelledError:pass
+    self.capture_clock_task=None
    await self.notify('system','receiver_disconnected')
+   if failed and getattr(self,'desired_running',False)and generation==getattr(self,'generation',0)and self.source=='rtl_tcp':
+    self.recovery['reason']=self.error;self.recovery_task=asyncio.create_task(self.recover(generation))
  @staticmethod
- def public_record(m):return {k:v for k,v in m.items() if k!='path'}
+ def public_record(m):return {k:v for k,v in describe_capture(m).items()if k!='path'}
  def list_recordings(self):
   result=[]
   for p in self.record_dir.glob('*.json'):
    try:
-    m=json.loads(p.read_text());f=self.record_dir/m['filename'];m['bytes']=f.stat().st_size;result.append(self.public_record(m))
+    m=json.loads(p.read_text());f=self.record_dir/m['filename'];m['bytes']=f.stat().st_size;result.append(self.public_record(describe_capture(m,f)))
    except (OSError,ValueError,KeyError):pass
   for rec in self.recordings.values():
    result=[x for x in result if x['id']!=rec['meta']['id']];result.append(self.public_record(rec['meta']))
   return sorted(result,key=lambda x:x['started'],reverse=True)
- async def record(self,kind,duration=0,channel_id='vfo1',actor='dashboard'):
+ def capture_metadata(self,rid):
+  if not isinstance(rid,str)or not rid or Path(rid).name!=rid or rid in ['.','..']:return None
+  if rid in self.recordings:return self.public_record(self.recordings[rid]['meta'])
+  try:
+   m=json.loads((self.record_dir/(rid+'.json')).read_text());return describe_capture(m,self.record_dir/m['filename'])
+  except (OSError,ValueError,KeyError):return None
+ async def record(self,kind,duration=0,channel_id='vfo1',actor='dashboard',schedule=None):
   if kind not in ['audio','iq']:raise ValueError('Choose audio or iq')
-  if not isinstance(duration,(int,float)) or not math.isfinite(duration) or duration<0:raise ValueError('Invalid duration')
+  if not isinstance(duration,(int,float))or isinstance(duration,bool)or not math.isfinite(duration)or duration<0:raise ValueError('Invalid duration')
   if not self.running:raise ValueError('Start the receiver before recording')
-  if channel_id not in [x['id'] for x in self.state['channels']]:raise ValueError('VFO not found')
-  rid=uuid.uuid4().hex;stamp=datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%d-%H%M%S');name=f'{stamp}-{self.state["center_frequency"]}-{rid[:6]}.'+('cu8' if kind=='iq' else 'wav');path=self.record_dir/name
-  if shutil.disk_usage(self.data).free<256*1024*1024:raise ValueError('Insufficient free storage')
-  f=open(path,'wb') if kind=='iq' else wave.open(str(path),'wb')
-  if kind=='audio':f.setnchannels(1);f.setsampwidth(2);f.setframerate(48000)
-  m={'id':rid,'kind':kind,'filename':name,'started':utc(),'status':'recording','bytes':0,'channel_id':channel_id,'settings':copy.deepcopy(self.state),'duration_requested':duration}
-  (self.record_dir/(rid+'.json')).write_text(json.dumps(m))
-  self.recordings[rid]={'file':f,'meta':m,'until':time.monotonic()+duration if duration else 0};await self.notify(actor,'record_'+kind);return self.public_record(m)
- async def stop_recording(self,rid,actor='dashboard'):
-  r=self.recordings.pop(rid,None)
-  if r is None:raise ValueError('Recording is not active')
-  r['file'].close();m=r['meta'];m.update(status='completed' if actor!='system' else 'interrupted',ended=utc());m['bytes']=(self.record_dir/m['filename']).stat().st_size
-  (self.record_dir/(rid+'.json')).write_text(json.dumps(m))
+  if channel_id not in [x['id']for x in self.state['channels']]:raise ValueError('VFO not found')
+  free=shutil.disk_usage(self.data).free;needed=math.ceil(duration*(self.state['sample_rate']if kind=='iq'else 48000))*2+(44 if kind=='audio'else 0)
+  if free<256*1024*1024 or duration and needed>free-256*1024*1024:raise ValueError('Insufficient free storage for the requested capture')
+  rid=uuid.uuid4().hex;stamp=datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%d-%H%M%S');name=f'{stamp}-{self.state["center_frequency"]}-{rid[:6]}.'+('cu8'if kind=='iq'else 'wav')
+  capture=CaptureFile(self.record_dir/name,kind,self.state['sample_rate'],duration);now=time.monotonic()
+  meta={'id':rid,'kind':kind,'filename':name,'started':utc(),'status':'recording','bytes':0,'payload_bytes':0,'channel_id':channel_id,'settings':copy.deepcopy(self.state),'duration_requested':duration,'capture_version':2,'expected_sample_count':capture.target,'expected_payload_bytes':capture.target*2 if capture.target else None,'dsp_dropped_source_samples':0}
+  if schedule:meta.update(scheduled_job_id=schedule['id'],scheduled_start=schedule['at'],label=schedule.get('label',''))
+  save_metadata(self.record_dir,meta)
+  self.recordings[rid]={'capture':capture,'file':capture.file,'meta':meta,'started_clock':now,'until':now+duration if duration else 0,'grace':max(.5,65536/self.state['sample_rate'])}
+  if not self.capture_clock_task or self.capture_clock_task.done():self.capture_clock_task=asyncio.create_task(self._capture_clock())
+  await self.notify(actor,'record_'+kind);return self.public_record(meta)
+ async def stop_recording(self,rid,actor='dashboard',reason=None):
+  rec=self.recordings.get(rid)
+  if rec is None:raise ValueError('Recording is not active')
+  if not rec.get('finalize_task'):
+   rec['finishing']=True;rec['finalize_task']=asyncio.create_task(self._finish_capture(rid,rec,actor,reason))
+  task=rec['finalize_task']
+  try:return await asyncio.shield(task)
+  except asyncio.CancelledError:await task;raise
+ async def _finish_capture(self,rid,rec,actor,reason):
+  capture=rec['capture'];m=rec['meta'];reason=reason or('source_error'if actor=='system'else 'user_stop')
+  try:await capture.close()
+  except OSError as e:m['error']='Capture could not be finalized: '+str(e)
+  elapsed=max(0,time.monotonic()-rec['started_clock']);expected=capture.target or round(elapsed*capture.rate);actual=capture.payload_bytes//2
+  tolerance=0 if capture.target else max(65536,round(capture.rate*.05))
+  short=expected-actual>tolerance;dropped=bool(m.get('dsp_dropped_source_samples'));fault=bool(m.get('error'))or actor=='system'
+  if not short and not dropped and not fault:status='completed'
+  elif actor=='system':status='interrupted'
+  elif reason=='user_stop'and capture.target:status='stopped'
+  else:status='incomplete'
+  if not actual:status='interrupted'if actor=='system'else 'stopped'if reason=='user_stop'else 'incomplete'
+  if status=='completed'and capture.target:reason='sample_target'
+  m.update(status=status,ended=utc(),stop_reason=reason,payload_bytes=capture.payload_bytes,expected_sample_count=expected,completion_tolerance_samples=tolerance,wall_duration_seconds=round(elapsed,6))
+  if actor=='system'and self.error and not m.get('error'):m['error']=self.error
+  if status in ['incomplete','interrupted']and not m.get('error'):
+   if dropped:m['error']='Audio DSP could not keep up; source samples were skipped.'
+   elif short:m['error']=f'Capture contains {actual/capture.rate:.3f} seconds of {expected/capture.rate:.3f} expected seconds.'
+   else:m['error']=self.error or 'Receiver interrupted'
+  m=describe_capture(m,self.record_dir/m['filename']);rec['meta']=m
+  try:save_metadata(self.record_dir,m)
+  except OSError as e:m.update(status='interrupted',integrity='partial',error='Capture metadata could not be saved: '+str(e))
   if m['kind']=='iq':
-   meta={'global':{'core:datatype':'cu8','core:sample_rate':m['settings']['sample_rate'],'core:version':'1.2.5','core:description':'RTL MCP baseband capture'},'captures':[{'core:sample_start':0,'core:frequency':m['settings']['center_frequency'],'core:datetime':m['started']}],'annotations':[]}
-   (self.record_dir/(m['filename']+'.sigmf-meta')).write_text(json.dumps(meta))
+   sigmf={'global':{'core:datatype':'cu8','core:sample_rate':m['settings']['sample_rate'],'core:version':'1.2.5','core:description':'Baseband capture; see recording metadata for sample coverage and integrity'},'captures':[{'core:sample_start':0,'core:frequency':m['settings']['center_frequency'],'core:datetime':m['started']}],'annotations':[]}
+   try:(self.record_dir/(m['filename']+'.sigmf-meta')).write_text(json.dumps(sigmf))
+   except OSError as e:m['error']='SigMF export failed: '+str(e)
+  self.recordings.pop(rid,None)
   await self.notify(actor,'stop_recording');return self.public_record(m)
  async def scan(self,frequencies,dwell=1,threshold=-60,actor='mcp'):
   if self.recordings:raise ValueError('Stop recordings before scanning')

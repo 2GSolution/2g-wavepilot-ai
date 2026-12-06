@@ -1,5 +1,5 @@
 """Portable entry point. Demo samples never connect to a physical receiver."""
-import argparse,asyncio,copy,datetime,json,os
+import argparse,asyncio,copy,datetime,json,os,time
 from pathlib import Path
 from urllib.parse import urlsplit
 import numpy as np
@@ -20,13 +20,13 @@ async def simulated_source(reader,writer):
   except (asyncio.IncompleteReadError,ConnectionError):pass
  task=asyncio.create_task(commands())
  try:
-  writer.write(b'RTL0'+bytes(8));await writer.drain()
+  writer.write(b'RTL0'+bytes(8));await writer.drain();deadline=time.monotonic()
   while True:
    count=32768;t=(np.arange(count)+n)/rate;n+=count
    tone=(.3 if abs(100100000-center)<rate*.45 else 0)*np.exp(2j*np.pi*(100100000-center)*t+8j*np.sin(2*np.pi*700*t))
    tone+=.006*(np.random.default_rng(n).normal(size=count)+1j*np.random.default_rng(n+1).normal(size=count))
    raw=np.empty(count*2,np.uint8);raw[::2]=np.clip(tone.real*127.5+127.5,0,255);raw[1::2]=np.clip(tone.imag*127.5+127.5,0,255)
-   writer.write(raw.tobytes());await writer.drain();await asyncio.sleep(count/rate)
+   writer.write(raw.tobytes());await writer.drain();deadline+=count/rate;await asyncio.sleep(max(0,deadline-time.monotonic()))
  except (ConnectionError,asyncio.CancelledError):pass
  finally:task.cancel();writer.close()
 

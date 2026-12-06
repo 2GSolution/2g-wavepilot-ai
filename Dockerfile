@@ -3,7 +3,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 WORKDIR /app
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
-COPY server.py auth.py engine.py scout.py ai_advisor.py wavepilot.py showcase.py ./
+COPY server.py auth.py engine.py capture.py scout.py ai_advisor.py wavepilot.py showcase.py ./
 COPY web ./web
 COPY site ./site
 RUN useradd --uid 10001 --create-home wavepilot && mkdir -p /data && chown wavepilot:wavepilot /data
